@@ -46,9 +46,20 @@ const notes = ref<string>('');
 
 const errorMessages = ref<Record<string, string[]>>({});
 
+const { getEventType } = useHistoryEventMappings();
+
+const showAssetPriceFields = computed<boolean>(() => {
+  const type = get(getEventType({
+    eventType: get(eventType),
+    eventSubtype: get(eventSubtype),
+    location: get(location),
+  }));
+  return !type || !['approval', 'informational'].includes(type);
+});
+
 const externalServerValidation = () => true;
 
-const rules = {
+const rules = computed(() => ({
   timestamp: { externalServerValidation },
   locationLabel: { externalServerValidation },
   notes: { externalServerValidation },
@@ -58,20 +69,20 @@ const rules = {
   location: {
     required: helpers.withMessage(t('transactions.events.form.location.validation.non_empty'), required),
   },
-  asset: {
+  asset: get(showAssetPriceFields) ? {
     required: helpers.withMessage(t('transactions.events.form.asset.validation.non_empty'), required),
-  },
-  amount: {
+  } : {},
+  amount: get(showAssetPriceFields) ? {
     required: helpers.withMessage(t('transactions.events.form.amount.validation.non_empty'), required),
-  },
-  usdValue: {
+  } : {},
+  usdValue: get(showAssetPriceFields) ? {
     required: helpers.withMessage(
       t('transactions.events.form.fiat_value.validation.non_empty', {
         currency: get(currencySymbol),
       }),
       required,
     ),
-  },
+  } : {},
   sequenceIndex: {
     required: helpers.withMessage(t('transactions.events.form.sequence_index.validation.non_empty'), required),
   },
@@ -81,7 +92,7 @@ const rules = {
   eventSubtype: {
     required: helpers.withMessage(t('transactions.events.form.event_subtype.validation.non_empty'), required),
   },
-};
+}));
 
 const numericAmount = bigNumberifyFromRef(amount);
 const numericUsdValue = bigNumberifyFromRef(usdValue);
@@ -167,10 +178,10 @@ async function save(): Promise<boolean> {
     timestamp,
     eventType: get(eventType),
     eventSubtype: get(eventSubtype),
-    asset: get(asset),
+    asset: get(showAssetPriceFields) ? get(asset) : '',
     balance: {
-      amount: get(numericAmount).isNaN() ? Zero : get(numericAmount),
-      usdValue: get(numericUsdValue).isNaN() ? Zero : get(numericUsdValue),
+      amount: get(showAssetPriceFields) ? (get(numericAmount).isNaN() ? Zero : get(numericAmount)) : Zero,
+      usdValue: get(showAssetPriceFields) ? (get(numericUsdValue).isNaN() ? Zero : get(numericUsdValue)) : Zero,
     },
     location: get(location),
     locationLabel: get(locationLabel) || null,
@@ -179,7 +190,7 @@ async function save(): Promise<boolean> {
 
   return await saveHistoryEventHandler(
     editable ? { ...payload, identifier: editable.identifier } : payload,
-    assetPriceForm,
+    get(showAssetPriceFields) ? assetPriceForm : undefined,
     errorMessages,
     reset,
   );
@@ -257,6 +268,7 @@ const locationLabelSuggestions = computed(() =>
     <RuiDivider class="mb-6 mt-2" />
 
     <HistoryEventAssetPriceForm
+      v-if="showAssetPriceFields"
       ref="assetPriceForm"
       v-model:asset="asset"
       v-model:amount="amount"
@@ -265,7 +277,10 @@ const locationLabelSuggestions = computed(() =>
       :datetime="datetime"
     />
 
-    <RuiDivider class="my-10" />
+    <RuiDivider
+      v-if="showAssetPriceFields"
+      class="my-10"
+    />
 
     <HistoryEventTypeForm
       v-model:event-type="eventType"
